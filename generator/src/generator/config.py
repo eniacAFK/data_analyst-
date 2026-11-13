@@ -96,7 +96,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
             interval_seconds=_float(env, "GENERATOR_INTERVAL_SECONDS", 2.0, minimum=0.1),
             orders_per_minute=_float(env, "GENERATOR_ORDERS_PER_MINUTE", 40.0, minimum=0.1),
             seed=_int(env, "GENERATOR_SEED", 42),
-            backfill_days=_int(env, "GENERATOR_BACKFILL_DAYS", 7),
+            backfill_days=_int(env, "GENERATOR_BACKFILL_DAYS", 14),
             batch_size=_int(env, "GENERATOR_BATCH_SIZE", 20000, minimum=1),
             anomaly_probability=probability,
             anomaly_strength=_float(env, "GENERATOR_ANOMALY_STRENGTH", 3.0, minimum=1.0),
