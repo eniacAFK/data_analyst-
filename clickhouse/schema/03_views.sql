@@ -19,9 +19,11 @@ INNER JOIN dim_date AS d FINAL ON a.date_id = d.date_id
 INNER JOIN dim_cities AS c FINAL ON a.city_id = c.city_id
 INNER JOIN dim_channels AS ch FINAL ON a.channel_id = ch.channel_id;
 
+-- date приведена к DateTime (полночь), чтобы фильтр BI по интервалу времени
+-- «до текущего момента» включал сегодняшний день.
 CREATE VIEW IF NOT EXISTS v_sales_daily AS
 SELECT
-    d.date           AS date,
+    toDateTime(d.date) AS date,
     d.month          AS month,
     d.day_of_week    AS day_of_week,
     a.category       AS category,
