@@ -127,13 +127,17 @@ class ClickHouseSalesRepository:
             for row in rows
         ]
         # Токен делает повторную отправку батча идемпотентной: сервер
-        # отбросит блок с уже виденным токеном и не передаст его в MV.
+        # отбросит блок с уже виденным токеном — и в fact_sales, и в
+        # агрегирующих таблицах, куда пишут Materialized View.
         self._call(
             lambda client: client.insert(
                 "fact_sales",
                 data,
                 column_names=_FACT_COLUMNS,
-                settings={"insert_deduplication_token": dedup_token},
+                settings={
+                    "insert_deduplication_token": dedup_token,
+                    "deduplicate_blocks_in_dependent_materialized_views": 1,
+                },
             )
         )
 

@@ -54,8 +54,10 @@ ORDER BY date_id;
 --      а sale_item_id входит в ORDER BY;
 --   2) non_replicated_deduplication_window включает дедупликацию блоков:
 --      генератор передаёт insert_deduplication_token, и повторная отправка
---      того же батча при ретрае отбрасывается целиком. В этом случае блок
---      не доходит и до Materialized View, так что агрегаты не задваиваются.
+--      того же батча при ретрае отбрасывается целиком. Та же настройка стоит
+--      на агрегирующих таблицах, а вставка идёт с
+--      deduplicate_blocks_in_dependent_materialized_views = 1, поэтому
+--      повторный батч не задваивает и агрегаты в Materialized View.
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS fact_sales
@@ -81,6 +83,8 @@ SETTINGS non_replicated_deduplication_window = 1000;
 -- Агрегаты. SummingMergeTree складывает total_quantity и revenue для строк
 -- с одинаковым ключом сортировки. Слияние происходит в фоне, поэтому в
 -- запросах к агрегатам всегда нужен sum(...) GROUP BY.
+-- non_replicated_deduplication_window — защита от задвоения при ретраях
+-- (см. комментарий к fact_sales).
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS agg_sales_daily
@@ -94,7 +98,8 @@ CREATE TABLE IF NOT EXISTS agg_sales_daily
 )
 ENGINE = SummingMergeTree
 PARTITION BY intDiv(date_id, 100)
-ORDER BY (date_id, category, city_id, channel_id);
+ORDER BY (date_id, category, city_id, channel_id)
+SETTINGS non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS agg_sales_hourly
 (
@@ -108,7 +113,8 @@ CREATE TABLE IF NOT EXISTS agg_sales_hourly
 )
 ENGINE = SummingMergeTree
 PARTITION BY intDiv(date_id, 100)
-ORDER BY (date_id, sale_hour, category, city_id, channel_id);
+ORDER BY (date_id, sale_hour, category, city_id, channel_id)
+SETTINGS non_replicated_deduplication_window = 1000;
 
 -- Materialized View срабатывают на каждую вставку в fact_sales.
 

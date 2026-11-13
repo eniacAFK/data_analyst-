@@ -1,0 +1,143 @@
+name: clothing-shop-analytics
+
+# Общие переменные подключения к ClickHouse для сервисов-клиентов.
+x-clickhouse-client-env: &clickhouse-client-env
+  CLICKHOUSE_HOST: clickhouse
+  CLICKHOUSE_PORT: "8123"
+  CLICKHOUSE_DB: ${CLICKHOUSE_DB:?задайте CLICKHOUSE_DB в .env}
+  CLICKHOUSE_USER: ${CLICKHOUSE_USER:?задайте CLICKHOUSE_USER в .env}
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?задайте CLICKHOUSE_PASSWORD в .env}
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    ports:
+      - "${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+      - "${CLICKHOUSE_NATIVE_PORT:-9000}:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
+      - ./clickhouse/schema:/schema:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      # Готов не просто сервер, а схема: последним создаётся v_sales_items.
+      test:
+        - CMD-SHELL
+        - >-
+          wget -q -O /dev/null http://127.0.0.1:8123/ping &&
+          clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD"
+          --database "$$CLICKHOUSE_DB" --query "EXISTS TABLE v_sales_items" | grep -q 1
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  generator:
+    build: ./generator
+    restart: unless-stopped
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment:
+      <<: *clickhouse-client-env
+      GENERATOR_INTERVAL_SECONDS: ${GENERATOR_INTERVAL_SECONDS:-2}
+      GENERATOR_ORDERS_PER_MINUTE: ${GENERATOR_ORDERS_PER_MINUTE:-40}
+      GENERATOR_SEED: ${GENERATOR_SEED:-42}
+      GENERATOR_BACKFILL_DAYS: ${GENERATOR_BACKFILL_DAYS:-7}
+      GENERATOR_BATCH_SIZE: ${GENERATOR_BATCH_SIZE:-20000}
+      GENERATOR_ANOMALY_PROBABILITY: ${GENERATOR_ANOMALY_PROBABILITY:-0.03}
+      GENERATOR_ANOMALY_STRENGTH: ${GENERATOR_ANOMALY_STRENGTH:-3.0}
+      GENERATOR_TREND_PER_DAY: ${GENERATOR_TREND_PER_DAY:-0.01}
+      GENERATOR_TIMEZONE: ${GENERATOR_TIMEZONE:-UTC}
+      GENERATOR_RETRY_MAX_ATTEMPTS: ${GENERATOR_RETRY_MAX_ATTEMPTS:-8}
+      GENERATOR_RETRY_BASE_DELAY: ${GENERATOR_RETRY_BASE_DELAY:-1}
+      GENERATOR_RETRY_MAX_DELAY: ${GENERATOR_RETRY_MAX_DELAY:-30}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    # Время на корректное завершение текущего батча после SIGTERM.
+    stop_grace_period: 30s
+
+  superset-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?задайте POSTGRES_DB в .env}
+      POSTGRES_USER: ${POSTGRES_USER:?задайте POSTGRES_USER в .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+    volumes:
+      - superset_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  superset:
+    build: ./superset
+    restart: unless-stopped
+    depends_on:
+      superset-db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    environment:
+      <<: *clickhouse-client-env
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?задайте SUPERSET_SECRET_KEY в .env}
+      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME:?задайте SUPERSET_ADMIN_USERNAME в .env}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?задайте SUPERSET_ADMIN_PASSWORD в .env}
+      SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.com}
+      SUPERSET_CACHE_TIMEOUT: ${SUPERSET_CACHE_TIMEOUT:-10}
+      POSTGRES_HOST: superset-db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    ports:
+      - "${SUPERSET_PORT:-8088}:8088"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8088/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+
+  jupyter:
+    build: ./jupyter
+    restart: unless-stopped
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment:
+      <<: *clickhouse-client-env
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN:?задайте JUPYTER_TOKEN в .env}
+    ports:
+      - "${JUPYTER_PORT:-8888}:8888"
+    volumes:
+      - ./jupyter/notebooks:/home/jovyan/work
+
+volumes:
+  clickhouse_data:
+  superset_db_data:
+  redis_data:
