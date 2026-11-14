@@ -23,6 +23,4 @@ Thumbs.db
 .DS_Store
 
 # Учебные материалы курса (не часть проекта)
-/*.pptx
-/*.pdf
-/*.docx
+/materials/
