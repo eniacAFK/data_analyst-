@@ -111,3 +111,14 @@ def test_same_seed_gives_same_orders():
     first = OrderGenerator(catalog).generate(random.Random(5), 20261113, 12, 50)
     second = OrderGenerator(catalog).generate(random.Random(5), 20261113, 12, 50)
     assert first == second
+
+
+def test_empty_batch_does_not_consume_ids():
+    generator = OrderGenerator(build_catalog(), next_sale_item_id=101, next_order_id=11)
+    rng = random.Random(5)
+
+    assert generator.generate(rng, 20261113, 12, orders=0) == []
+
+    rows = generator.generate(rng, 20261113, 12, orders=1)
+    assert {row.order_id for row in rows} == {11}
+    assert rows[0].sale_item_id == 101
