@@ -52,8 +52,8 @@ flowchart LR
 Нужны Docker и Docker Compose v2.
 
 ```bash
-git clone <адрес репозитория>
-cd <папка репозитория>
+git clone https://github.com/eniacAFK/data_analyst-.git
+cd data_analyst-
 cp .env.example .env
 docker compose up -d --build
 ```
